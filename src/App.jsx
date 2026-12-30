@@ -1,120 +1,240 @@
-import { useState } from 'react'
-import heroImg from './assets/hero.png'
-import reactLogo from './assets/react.svg'
-import viteLogo from './assets/vite.svg'
+import { useMemo, useState } from 'react'
+import Leyenda from './components/Leyenda.jsx'
+import Mapa from './components/Mapa.jsx'
+import PanelCapas from './components/PanelCapas.jsx'
+import PanelConsultas from './components/PanelConsultas.jsx'
+import { TABLES, getTableByName } from './data/tables.js'
+import { loadLayerData } from './lib/loadLayer.js'
+import { isSupabaseConfigured } from './lib/supabase.js'
+import 'maplibre-gl/dist/maplibre-gl.css'
 import './App.css'
 
+const initialMessage = isSupabaseConfigured
+  ? { text: 'Selecciona una tabla para ver sus campos disponibles.', kind: 'info' }
+  : {
+      text: 'Configura VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY en .env.',
+      kind: 'warning',
+    }
+
 function App() {
-  const [count, setCount] = useState(0)
+  const [basemap, setBasemap] = useState('esri')
+  const [selectedTableName, setSelectedTableName] = useState('')
+  const [selectedFieldsByTable, setSelectedFieldsByTable] = useState({})
+  const [loadedLayers, setLoadedLayers] = useState({})
+  const [loadingTable, setLoadingTable] = useState(null)
+  const [message, setMessage] = useState(initialMessage)
+  const [connectionState, setConnectionState] = useState(
+    isSupabaseConfigured ? 'Esperando selección' : 'Falta configuración',
+  )
+  const [mapError, setMapError] = useState('')
+
+  const selectedTable = getTableByName(selectedTableName)
+  const selectedFields = selectedTable
+    ? (selectedFieldsByTable[selectedTable.name] ?? [])
+    : []
+  const layerEntries = useMemo(
+    () =>
+      TABLES.flatMap((table) =>
+        loadedLayers[table.name] ? [loadedLayers[table.name]] : [],
+      ),
+    [loadedLayers],
+  )
+  const legendLayers = TABLES.map((table) => {
+    const entry = loadedLayers[table.name]
+    return {
+      table,
+      loaded: Boolean(entry),
+      visible: entry?.visible ?? false,
+      featureCount: entry?.collection.features.length ?? 0,
+    }
+  })
+
+  function handleTableChange(name) {
+    setSelectedTableName(name)
+    const table = getTableByName(name)
+    if (!table) {
+      setMessage({
+        text: 'Selecciona una tabla para ver sus campos disponibles.',
+        kind: 'info',
+      })
+      return
+    }
+
+    setMessage(
+      table.srid === 0
+        ? {
+            text: 'Esta capa no tiene SRID definido. La ubicación puede no coincidir con el mapa base.',
+            kind: 'warning',
+          }
+        : {
+            text: 'Elige los campos del detalle o muestra solo la geometría.',
+            kind: 'info',
+          },
+    )
+  }
+
+  function handleFieldsChange(field, checked) {
+    setSelectedFieldsByTable((current) => {
+      const fields = current[selectedTable.name] ?? []
+      return {
+        ...current,
+        [selectedTable.name]: checked
+          ? [...fields, field]
+          : fields.filter((selectedField) => selectedField !== field),
+      }
+    })
+  }
+
+  async function handleLoadLayer() {
+    if (!selectedTable || loadingTable) return
+
+    setLoadingTable(selectedTable.name)
+    setConnectionState('Consultando Supabase…')
+    setMessage({
+      text: `Consultando la geometría de «${selectedTable.label}» y los campos elegidos…`,
+      kind: 'info',
+    })
+
+    try {
+      const result = await loadLayerData(
+        selectedTable,
+        selectedFields,
+        ({ loaded, total, table }) => {
+          setMessage({
+            text: `Cargando «${table.label}»: ${loaded.toLocaleString('es-EC')} de ${total.toLocaleString('es-EC')} registros…`,
+            kind: 'info',
+          })
+        },
+      )
+      if (result.collection.features.length === 0) {
+        throw new Error('La tabla no devolvió geometrías que el visor pueda dibujar.')
+      }
+
+      setLoadedLayers((current) => ({
+        ...current,
+        [selectedTable.name]: {
+          table: selectedTable,
+          fields: [...selectedFields],
+          collection: result.collection,
+          skipped: result.skipped,
+          visible: true,
+        },
+      }))
+
+      const skippedNote = result.skipped
+        ? ` Se omitieron ${result.skipped} geometrías no válidas.`
+        : ''
+      const sridNote =
+        selectedTable.srid === 0
+          ? ' Revisa el sistema de coordenadas: el SRID está sin definir.'
+          : ''
+      const layerMessage = selectedTable.cluster
+        ? `${result.collection.features.length.toLocaleString('es-EC')} poblados agrupados. Acerca el zoom o pulsa un grupo para ver puntos individuales.`
+        : `${result.collection.features.length.toLocaleString('es-EC')} entidades de «${selectedTable.label}» en el mapa.`
+
+      setMessage({
+        text: `${layerMessage}${skippedNote}${sridNote}`,
+        kind: selectedTable.srid === 0 ? 'warning' : 'info',
+      })
+      setConnectionState('Conectado a Supabase')
+    } catch (error) {
+      setMessage({
+        text: `No se pudo cargar la capa. ${error.message}`,
+        kind: 'error',
+      })
+      setConnectionState('No se pudo cargar')
+    } finally {
+      setLoadingTable(null)
+    }
+  }
+
+  function handleClearLayer() {
+    if (!selectedTable) return
+    setLoadedLayers((current) => {
+      const next = { ...current }
+      delete next[selectedTable.name]
+      return next
+    })
+    setMessage({
+      text: 'Capa seleccionada quitada. No se ha eliminado ningún dato de Supabase.',
+      kind: 'info',
+    })
+  }
+
+  function handleVisibilityChange(name, visible) {
+    setLoadedLayers((current) => ({
+      ...current,
+      [name]: { ...current[name], visible },
+    }))
+  }
 
   return (
     <>
-      <section id="center">
-        <div className="hero">
-          <img src={heroImg} className="base" width="170" height="179" alt="" />
-          <img src={reactLogo} className="framework" alt="React logo" />
-          <img src={viteLogo} className="vite" alt="Vite logo" />
+      <header className="app-header">
+        <div className="brand">
+          <div className="brand-mark" aria-hidden="true">
+            ⌖
+          </div>
+          <div className="brand-copy">
+            <strong>Atlas · Ecuador</strong>
+            <span>Visor geográfico conectado a Supabase</span>
+          </div>
         </div>
-        <div>
-          <h1>Get started</h1>
-          <p>
-            Edit <code>src/App.jsx</code> and save to test <code>HMR</code>
-          </p>
+        <div className="connection-state" role="status" aria-live="polite">
+          <span className="state-dot" aria-hidden="true" />
+          <span>{connectionState}</span>
         </div>
-        <button
-          type="button"
-          className="counter"
-          onClick={() => setCount((count) => count + 1)}
-        >
-          Count is {count}
-        </button>
-      </section>
+      </header>
 
-      <div className="ticks"></div>
+      <main className="workspace">
+        <aside className="sidebar" aria-labelledby="page-title">
+          <div className="intro">
+            <h1 id="page-title">Explora el territorio</h1>
+            <p>
+              Elige una capa y los atributos que quieras consultar. No se cargan
+              registros hasta que pulses «Mostrar en el mapa».
+            </p>
+          </div>
+          <PanelCapas
+            basemap={basemap}
+            isBusy={Boolean(loadingTable)}
+            isConfigured={isSupabaseConfigured}
+            message={message}
+            onBasemapChange={setBasemap}
+            onClear={handleClearLayer}
+            onFieldsChange={handleFieldsChange}
+            onLoad={handleLoadLayer}
+            onTableChange={handleTableChange}
+            selectedFields={selectedFields}
+            tables={TABLES}
+            selectedTable={selectedTable}
+            canClear={Boolean(selectedTable && loadedLayers[selectedTable.name])}
+          />
+          <Leyenda
+            layers={legendLayers}
+            onVisibilityChange={handleVisibilityChange}
+          />
+          <PanelConsultas />
+        </aside>
 
-      <section id="next-steps">
-        <div id="docs">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#documentation-icon"></use>
-          </svg>
-          <h2>Documentation</h2>
-          <p>Your questions, answered</p>
-          <ul>
-            <li>
-              <a href="https://vite.dev/" target="_blank">
-                <img className="logo" src={viteLogo} alt="" />
-                Explore Vite
-              </a>
-            </li>
-            <li>
-              <a href="https://react.dev/" target="_blank">
-                <img className="button-icon" src={reactLogo} alt="" />
-                Learn more
-              </a>
-            </li>
-          </ul>
+        <Mapa
+          basemap={basemap}
+          layers={layerEntries}
+          onMapError={(error) => setMapError(error.message)}
+        />
+      </main>
+      {mapError && (
+        <div className="map-alert" role="status">
+          No se pudo cargar un recurso del mapa. {mapError}
+          <button
+            type="button"
+            aria-label="Cerrar aviso del mapa"
+            onClick={() => setMapError('')}
+          >
+            ×
+          </button>
         </div>
-        <div id="social">
-          <svg className="icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#social-icon"></use>
-          </svg>
-          <h2>Connect with us</h2>
-          <p>Join the Vite community</p>
-          <ul>
-            <li>
-              <a href="https://github.com/vitejs/vite" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#github-icon"></use>
-                </svg>
-                GitHub
-              </a>
-            </li>
-            <li>
-              <a href="https://chat.vite.dev/" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#discord-icon"></use>
-                </svg>
-                Discord
-              </a>
-            </li>
-            <li>
-              <a href="https://x.com/vite_js" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#x-icon"></use>
-                </svg>
-                X.com
-              </a>
-            </li>
-            <li>
-              <a href="https://bsky.app/profile/vite.dev" target="_blank">
-                <svg
-                  className="button-icon"
-                  role="presentation"
-                  aria-hidden="true"
-                >
-                  <use href="/icons.svg#bluesky-icon"></use>
-                </svg>
-                Bluesky
-              </a>
-            </li>
-          </ul>
-        </div>
-      </section>
-
-      <div className="ticks"></div>
-      <section id="spacer"></section>
+      )}
     </>
   )
 }
