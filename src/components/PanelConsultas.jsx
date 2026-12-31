@@ -12,6 +12,8 @@ export default function PanelConsultas({
   result,
   onResult,
   onPickRequest,
+  onPickStart,
+  isActive,
 }) {
   const [tool, setTool] = useState('provincia')
 
@@ -46,6 +48,8 @@ export default function PanelConsultas({
         result={result?.kind === tool ? result : null}
         onResult={onResult}
         onPickRequest={onPickRequest}
+        onPickStart={onPickStart}
+        isActive={isActive}
       />
     </section>
   )

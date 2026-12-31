@@ -10,15 +10,21 @@ export default function ConsultaCercania({
   result,
   onResult,
   onPickRequest,
+  onPickStart,
+  isActive,
 }) {
   const [point, setPoint] = useState(null)
   const [radius, setRadius] = useState(RADII[0])
-  const [isPicking, setIsPicking] = useState(isSupabaseConfigured)
+  // En el celular se activa solo con el botón, que además cierra el panel.
+  const [isPicking, setIsPicking] = useState(
+    () => isSupabaseConfigured && !window.matchMedia('(max-width: 760px)').matches,
+  )
   const [isLoading, setIsLoading] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!isPicking) return undefined
+    // Fuera de la pestaña Consultas, el clic vuelve a mostrar el detalle.
+    if (!isPicking || !isActive) return undefined
     onPickRequest((lngLat) => {
       onResult(null)
       setError('')
@@ -27,7 +33,7 @@ export default function ConsultaCercania({
       setIsPicking(false)
     })
     return () => onPickRequest(null)
-  }, [isPicking, onPickRequest, onResult])
+  }, [isPicking, isActive, onPickRequest, onResult])
 
   useEffect(() => {
     if (!point) return undefined
@@ -84,7 +90,10 @@ export default function ConsultaCercania({
         className="button button-primary query-pick"
         aria-pressed={isPicking}
         disabled={!isSupabaseConfigured}
-        onClick={() => setIsPicking((current) => !current)}
+        onClick={() => {
+          if (!isPicking) onPickStart()
+          setIsPicking(!isPicking)
+        }}
       >
         {isPicking ? 'Cancelar selección' : 'Elegir punto en el mapa'}
       </button>

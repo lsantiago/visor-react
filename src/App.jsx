@@ -1,4 +1,7 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import AcercaDe from './components/AcercaDe.jsx'
+import Encabezado from './components/Encabezado.jsx'
+import PanelLateral from './components/PanelLateral.jsx'
 import Leyenda from './components/Leyenda.jsx'
 import Mapa from './components/Mapa.jsx'
 import PanelCapas from './components/PanelCapas.jsx'
@@ -38,6 +41,17 @@ function App() {
   const handlePickRequest = useCallback((handler) => {
     setPickHandler(() => handler)
   }, [])
+  const [activeTab, setActiveTab] = useState('capas')
+  const [isPanelOpen, setIsPanelOpen] = useState(false)
+
+  useEffect(() => {
+    if (!isPanelOpen) return undefined
+    const closeOnEscape = (event) => {
+      if (event.key === 'Escape') setIsPanelOpen(false)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [isPanelOpen])
 
   const selectedTable = getTableByName(selectedTableName)
   const selectedFields = selectedTable
@@ -74,6 +88,9 @@ function App() {
       ...(isNearby ? [layer(CENTER_LAYER, queryResult.center)] : []),
     ]
   }, [layerEntries, queryResult])
+  const queryLayers = mapLayers
+    .filter(({ table }) => !TABLES.includes(table))
+    .map(({ table }) => table)
   const legendLayers = TABLES.map((table) => {
     const entry = loadedLayers[table.name]
     return {
@@ -205,31 +222,23 @@ function App() {
 
   return (
     <>
-      <header className="app-header">
-        <div className="brand">
-          <div className="brand-mark" aria-hidden="true">
-            ⌖
-          </div>
-          <div className="brand-copy">
-            <strong>Atlas · Ecuador</strong>
-            <span>Visor geográfico conectado a Supabase</span>
-          </div>
-        </div>
-        <div className="connection-state" role="status" aria-live="polite">
-          <span className="state-dot" aria-hidden="true" />
-          <span>{connectionState}</span>
-        </div>
-      </header>
+      <Encabezado
+        connectionState={connectionState}
+        isPanelOpen={isPanelOpen}
+        onTogglePanel={() => setIsPanelOpen((open) => !open)}
+      />
 
       <main className="workspace">
-        <aside className="sidebar" aria-labelledby="page-title">
-          <div className="intro">
-            <h1 id="page-title">Explora el territorio</h1>
-            <p>
-              Elige una capa y los atributos que quieras consultar. No se cargan
-              registros hasta que pulses «Mostrar en el mapa».
-            </p>
-          </div>
+        <PanelLateral
+          activeTab={activeTab}
+          isOpen={isPanelOpen}
+          onTabChange={setActiveTab}
+          tabs={[
+            {
+              id: 'capas',
+              label: 'Capas',
+              content: (
+                <>
           <PanelCapas
             basemap={basemap}
             isBusy={Boolean(loadingTable)}
@@ -247,26 +256,54 @@ function App() {
           />
           <Leyenda
             layers={legendLayers}
+            queryLayers={queryLayers}
             onVisibilityChange={handleVisibilityChange}
           />
-          <PanelConsultas
-            highlightColor={QUERY_LAYER.color}
-            result={queryResult}
-            onResult={setQueryResult}
-            onPickRequest={handlePickRequest}
-          />
-        </aside>
+                </>
+              ),
+            },
+            {
+              id: 'consultas',
+              label: 'Consultas',
+              content: (
+                <PanelConsultas
+                  highlightColor={QUERY_LAYER.color}
+                  result={queryResult}
+                  onResult={setQueryResult}
+                  onPickRequest={handlePickRequest}
+                  // En el celular el panel tapa el mapa: se cierra para elegir.
+                  onPickStart={() => setIsPanelOpen(false)}
+                  isActive={activeTab === 'consultas'}
+                />
+              ),
+            },
+            { id: 'acerca', label: 'Acerca de', content: <AcercaDe /> },
+          ]}
+        />
 
         <Mapa
           basemap={basemap}
           layers={mapLayers}
-          onPick={pickHandler}
-          onMapError={(error) => setMapError(error.message)}
+          onPick={
+            pickHandler &&
+            ((lngLat) => {
+              pickHandler(lngLat)
+              setIsPanelOpen(true)
+            })
+          }
+          onLocationError={() =>
+            setMapError(
+              'No se pudo obtener tu ubicación. Revisa el permiso de ubicación del navegador.',
+            )
+          }
+          onMapError={(error) =>
+            setMapError(`No se pudo cargar un recurso del mapa. ${error.message}`)
+          }
         />
       </main>
       {mapError && (
         <div className="map-alert" role="status">
-          No se pudo cargar un recurso del mapa. {mapError}
+          {mapError}
           <button
             type="button"
             aria-label="Cerrar aviso del mapa"

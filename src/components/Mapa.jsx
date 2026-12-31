@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
 import { BASEMAPS } from '../data/tables.js'
+import { MAP_LOCALE, createHomeControl, formatCoordinates } from '../map/controls.js'
 import {
   buildPopupContent,
   getCollectionBounds,
@@ -10,6 +11,8 @@ import {
 } from '../map/mapLayers.js'
 
 maplibregl.setWorkerUrl(mapWorkerUrl)
+
+const INITIAL_VIEW = { center: [-78.3, -1.65], zoom: 6 }
 
 function makeMapEntryLayerLookup(entries) {
   return new Map(
@@ -22,8 +25,16 @@ function makeMapEntryLayerLookup(entries) {
 const isInteractive = ({ table, visible }) =>
   visible && table.interactive !== false
 
-export default function Mapa({ basemap, layers, onMapError, onPick }) {
+export default function Mapa({
+  basemap,
+  layers,
+  onLocationError,
+  onMapError,
+  onPick,
+}) {
   const pickRef = useRef(onPick)
+  const coordinatesRef = useRef(null)
+  const locationErrorRef = useRef(onLocationError)
   const containerRef = useRef(null)
   const mapRef = useRef(null)
   const popupRef = useRef(null)
@@ -56,7 +67,8 @@ export default function Mapa({ basemap, layers, onMapError, onPick }) {
 
   useEffect(() => {
     latestErrorHandlerRef.current = onMapError
-  }, [onMapError])
+    locationErrorRef.current = onLocationError
+  }, [onMapError, onLocationError])
 
   useEffect(() => {
     pickRef.current = onPick
@@ -70,17 +82,33 @@ export default function Mapa({ basemap, layers, onMapError, onPick }) {
     const map = new maplibregl.Map({
       container: containerRef.current,
       style: BASEMAPS[initialBasemapRef.current],
-      center: [-78.3, -1.65],
-      zoom: 6,
+      ...INITIAL_VIEW,
       minZoom: 4,
       maxZoom: 18,
       maxPitch: 0,
+      locale: MAP_LOCALE,
+      attributionControl: { compact: true },
     })
     mapRef.current = map
     map.addControl(
       new maplibregl.NavigationControl({ showCompass: false }),
-      'bottom-right',
+      'top-right',
     )
+    const geolocate = new maplibregl.GeolocateControl({
+      positionOptions: { enableHighAccuracy: true, timeout: 10000 },
+      fitBoundsOptions: { maxZoom: 14 },
+    })
+    geolocate.on('error', () => locationErrorRef.current?.())
+    map.addControl(geolocate, 'top-right')
+    map.addControl(createHomeControl(INITIAL_VIEW), 'top-right')
+    map.addControl(new maplibregl.ScaleControl({ unit: 'metric' }), 'bottom-left')
+
+    const showCoordinates = ({ lngLat }) => {
+      coordinatesRef.current.textContent = formatCoordinates(lngLat.wrap())
+    }
+    map.on('mousemove', showCoordinates)
+    // En pantallas táctiles no hay cursor: se muestra el punto tocado.
+    map.on('click', showCoordinates)
 
     const syncLayers = () =>
       syncMapLayers(map, latestLayersRef.current, activeNamesRef)
@@ -206,9 +234,10 @@ export default function Mapa({ basemap, layers, onMapError, onPick }) {
         role="application"
         aria-label="Mapa, usa los controles de zoom o el teclado para explorar"
       />
-      <div className="map-note">
-        Las entidades y atributos solo se consultan después de elegirlos.
+      <div ref={coordinatesRef} className="map-coordinates">
+        Lat — · Lon —
       </div>
+      {onPick && <div className="map-hint">Toca el mapa para elegir el punto</div>}
     </section>
   )
 }
