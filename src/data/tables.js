@@ -65,6 +65,27 @@ export const QUERY_LAYER = {
   highlight: true,
 }
 
+export const RADIUS_LAYER = {
+  name: 'consulta_radio',
+  label: 'Radio de búsqueda',
+  geometryType: 'POLYGON',
+  color: '#facc15',
+  highlight: true,
+  interactive: false,
+  fillOpacity: 0.16,
+  maxZoom: 15,
+}
+
+export const CENTER_LAYER = {
+  name: 'consulta_centro',
+  label: 'Punto elegido',
+  geometryType: 'POINT',
+  color: '#dc2626',
+  highlight: true,
+  interactive: false,
+  fit: false,
+}
+
 export const BASEMAPS = {
   esri: {
     version: 8,

@@ -137,7 +137,7 @@ function addMapLayers(map, entry) {
       layout,
       paint: {
         'fill-color': table.color,
-        'fill-opacity': 0.28,
+        'fill-opacity': table.fillOpacity ?? 0.28,
       },
     })
     addLayerIfMissing(map, {
@@ -148,7 +148,7 @@ function addMapLayers(map, entry) {
       layout,
       paint: {
         'line-color': table.color,
-        'line-width': 1.5,
+        'line-width': table.highlight ? 2.5 : 1.5,
         'line-opacity': 0.88,
       },
     })

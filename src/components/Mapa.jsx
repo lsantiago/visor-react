@@ -19,9 +19,14 @@ function makeMapEntryLayerLookup(entries) {
   )
 }
 
-export default function Mapa({ basemap, layers, onMapError }) {
+const isInteractive = ({ table, visible }) =>
+  visible && table.interactive !== false
+
+export default function Mapa({ basemap, layers, onMapError, onPick }) {
+  const pickRef = useRef(onPick)
   const containerRef = useRef(null)
   const mapRef = useRef(null)
+  const popupRef = useRef(null)
   const activeNamesRef = useRef(new Set())
   const previousCollectionsRef = useRef(new Map())
   const latestLayersRef = useRef(layers)
@@ -31,6 +36,11 @@ export default function Mapa({ basemap, layers, onMapError }) {
 
   useEffect(() => {
     latestLayersRef.current = layers
+    const open = popupRef.current
+    if (open && !layers.some((e) => e.visible && e.collection === open.collection)) {
+      open.popup.remove()
+      popupRef.current = null
+    }
     const map = mapRef.current
     if (!map) return undefined
     const sync = () =>
@@ -47,6 +57,12 @@ export default function Mapa({ basemap, layers, onMapError }) {
   useEffect(() => {
     latestErrorHandlerRef.current = onMapError
   }, [onMapError])
+
+  useEffect(() => {
+    pickRef.current = onPick
+    const map = mapRef.current
+    if (map) map.getCanvas().style.cursor = onPick ? 'crosshair' : ''
+  }, [onPick])
 
   useEffect(() => {
     if (!containerRef.current) return undefined
@@ -74,7 +90,12 @@ export default function Mapa({ basemap, layers, onMapError }) {
     })
 
     map.on('click', (event) => {
-      const visibleEntries = latestLayersRef.current.filter(({ visible }) => visible)
+      if (pickRef.current) {
+        pickRef.current(event.lngLat.wrap())
+        return
+      }
+
+      const visibleEntries = latestLayersRef.current.filter(isInteractive)
       const layerIds = visibleEntries
         .flatMap(({ table }) => getMapLayerIds(table))
         .filter((layerId) => map.getLayer(layerId))
@@ -104,15 +125,20 @@ export default function Mapa({ basemap, layers, onMapError }) {
       const entry = makeMapEntryLayerLookup(visibleEntries).get(feature.layer.id)
       if (!entry) return
 
-      new maplibregl.Popup({ maxWidth: '320px' })
+      const popup = new maplibregl.Popup({ maxWidth: '320px' })
         .setLngLat(event.lngLat)
         .setDOMContent(buildPopupContent(feature.properties ?? {}, entry.fields))
         .addTo(map)
+      popupRef.current = { popup, collection: entry.collection }
     })
 
     map.on('mousemove', (event) => {
+      if (pickRef.current) {
+        map.getCanvas().style.cursor = 'crosshair'
+        return
+      }
       const layerIds = latestLayersRef.current
-        .filter(({ visible }) => visible)
+        .filter(isInteractive)
         .flatMap(({ table }) => getMapLayerIds(table))
         .filter((layerId) => map.getLayer(layerId))
       const hasFeature =
@@ -146,6 +172,7 @@ export default function Mapa({ basemap, layers, onMapError }) {
     for (const entry of layers) {
       currentNames.add(entry.table.name)
       if (
+        entry.table.fit !== false &&
         previousCollectionsRef.current.get(entry.table.name) !== entry.collection
       ) {
         changedEntry = entry
@@ -162,7 +189,11 @@ export default function Mapa({ basemap, layers, onMapError }) {
         new maplibregl.LngLatBounds(),
       )
       if (!bounds.isEmpty()) {
-        map.fitBounds(bounds, { padding: 56, maxZoom: 13, duration: 500 })
+        map.fitBounds(bounds, {
+          padding: 56,
+          maxZoom: changedEntry.table.maxZoom ?? 13,
+          duration: 500,
+        })
       }
     }
   }, [layers])

@@ -1,9 +1,15 @@
-import { useMemo, useState } from 'react'
+import { useCallback, useMemo, useState } from 'react'
 import Leyenda from './components/Leyenda.jsx'
 import Mapa from './components/Mapa.jsx'
 import PanelCapas from './components/PanelCapas.jsx'
 import PanelConsultas from './components/PanelConsultas.jsx'
-import { QUERY_LAYER, TABLES, getTableByName } from './data/tables.js'
+import {
+  CENTER_LAYER,
+  QUERY_LAYER,
+  RADIUS_LAYER,
+  TABLES,
+  getTableByName,
+} from './data/tables.js'
 import { loadLayerData } from './lib/loadLayer.js'
 import { isSupabaseConfigured } from './lib/supabase.js'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -28,6 +34,10 @@ function App() {
   )
   const [mapError, setMapError] = useState('')
   const [queryResult, setQueryResult] = useState(null)
+  const [pickHandler, setPickHandler] = useState(null)
+  const handlePickRequest = useCallback((handler) => {
+    setPickHandler(() => handler)
+  }, [])
 
   const selectedTable = getTableByName(selectedTableName)
   const selectedFields = selectedTable
@@ -42,16 +52,26 @@ function App() {
   )
   const mapLayers = useMemo(() => {
     if (!queryResult) return layerEntries
+    const isNearby = queryResult.kind === 'cercania'
+    const layer = (table, collection, fields = []) => ({
+      table,
+      collection,
+      fields,
+      visible: true,
+    })
+    const pobladosFields = getTableByName('poblados').fields
     return [
       ...layerEntries.map((entry) =>
         entry.table.name === 'poblados' ? { ...entry, visible: false } : entry,
       ),
-      {
-        table: QUERY_LAYER,
-        fields: getTableByName('poblados').fields,
-        collection: queryResult.collection,
-        visible: true,
-      },
+      ...(isNearby ? [layer(RADIUS_LAYER, queryResult.area)] : []),
+      layer(
+        // En cercanía se encuadra el círculo, no los puntos.
+        isNearby ? { ...QUERY_LAYER, fit: false } : QUERY_LAYER,
+        queryResult.collection,
+        isNearby ? [...pobladosFields, 'distancia_m'] : pobladosFields,
+      ),
+      ...(isNearby ? [layer(CENTER_LAYER, queryResult.center)] : []),
     ]
   }, [layerEntries, queryResult])
   const legendLayers = TABLES.map((table) => {
@@ -233,12 +253,14 @@ function App() {
             highlightColor={QUERY_LAYER.color}
             result={queryResult}
             onResult={setQueryResult}
+            onPickRequest={handlePickRequest}
           />
         </aside>
 
         <Mapa
           basemap={basemap}
           layers={mapLayers}
+          onPick={pickHandler}
           onMapError={(error) => setMapError(error.message)}
         />
       </main>
