@@ -3,7 +3,7 @@ import Leyenda from './components/Leyenda.jsx'
 import Mapa from './components/Mapa.jsx'
 import PanelCapas from './components/PanelCapas.jsx'
 import PanelConsultas from './components/PanelConsultas.jsx'
-import { TABLES, getTableByName } from './data/tables.js'
+import { QUERY_LAYER, TABLES, getTableByName } from './data/tables.js'
 import { loadLayerData } from './lib/loadLayer.js'
 import { isSupabaseConfigured } from './lib/supabase.js'
 import 'maplibre-gl/dist/maplibre-gl.css'
@@ -27,6 +27,7 @@ function App() {
     isSupabaseConfigured ? 'Esperando selección' : 'Falta configuración',
   )
   const [mapError, setMapError] = useState('')
+  const [queryResult, setQueryResult] = useState(null)
 
   const selectedTable = getTableByName(selectedTableName)
   const selectedFields = selectedTable
@@ -39,6 +40,20 @@ function App() {
       ),
     [loadedLayers],
   )
+  const mapLayers = useMemo(() => {
+    if (!queryResult) return layerEntries
+    return [
+      ...layerEntries.map((entry) =>
+        entry.table.name === 'poblados' ? { ...entry, visible: false } : entry,
+      ),
+      {
+        table: QUERY_LAYER,
+        fields: getTableByName('poblados').fields,
+        collection: queryResult.collection,
+        visible: true,
+      },
+    ]
+  }, [layerEntries, queryResult])
   const legendLayers = TABLES.map((table) => {
     const entry = loadedLayers[table.name]
     return {
@@ -214,12 +229,16 @@ function App() {
             layers={legendLayers}
             onVisibilityChange={handleVisibilityChange}
           />
-          <PanelConsultas />
+          <PanelConsultas
+            highlightColor={QUERY_LAYER.color}
+            result={queryResult}
+            onResult={setQueryResult}
+          />
         </aside>
 
         <Mapa
           basemap={basemap}
-          layers={layerEntries}
+          layers={mapLayers}
           onMapError={(error) => setMapError(error.message)}
         />
       </main>

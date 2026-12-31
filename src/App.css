@@ -70,8 +70,9 @@
 
 .workspace {
   display: grid;
-  min-height: calc(100svh - 68px);
+  height: calc(100svh - 68px);
   grid-template-columns: minmax(290px, 360px) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
 
 .sidebar {
@@ -84,6 +85,11 @@
   overflow-y: auto;
   border-right: 1px solid var(--line);
   background: var(--surface);
+}
+
+/* La barra lateral se desplaza; sus bloques no deben encogerse. */
+.sidebar > * {
+  flex-shrink: 0;
 }
 
 .intro h1 {
@@ -339,6 +345,23 @@
   background: color-mix(in srgb, var(--symbol-color) 25%, transparent);
 }
 
+.query-status {
+  display: grid;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.query-status p {
+  margin: 0;
+}
+
+.query-total {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+
 .map-shell {
   position: relative;
   min-width: 0;
@@ -435,6 +458,7 @@
   }
 
   .workspace {
+    height: auto;
     min-height: calc(100svh - 60px);
     grid-template-columns: 1fr;
     grid-template-rows: auto minmax(52vh, 1fr);

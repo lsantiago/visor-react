@@ -32,9 +32,16 @@ export default function Mapa({ basemap, layers, onMapError }) {
   useEffect(() => {
     latestLayersRef.current = layers
     const map = mapRef.current
-    if (map?.isStyleLoaded()) {
-      syncMapLayers(map, layers, activeNamesRef)
+    if (!map) return undefined
+    const sync = () =>
+      syncMapLayers(map, latestLayersRef.current, activeNamesRef)
+    if (map.isStyleLoaded()) {
+      sync()
+      return undefined
     }
+    // Mientras cargan teselas o datos, aplica el cambio al quedar libre.
+    map.once('idle', sync)
+    return () => map.off('idle', sync)
   }, [layers])
 
   useEffect(() => {
@@ -149,7 +156,7 @@ export default function Mapa({ basemap, layers, onMapError }) {
       if (!currentNames.has(name)) previousCollectionsRef.current.delete(name)
     }
 
-    if (map && changedEntry && map.isStyleLoaded()) {
+    if (map && changedEntry) {
       const bounds = getCollectionBounds(
         changedEntry.collection,
         new maplibregl.LngLatBounds(),

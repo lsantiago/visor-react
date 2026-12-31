@@ -57,9 +57,18 @@ export const TABLES = [
   },
 ]
 
+export const QUERY_LAYER = {
+  name: 'consulta_poblados',
+  label: 'Poblados de la consulta',
+  geometryType: 'POINT',
+  color: '#facc15',
+  highlight: true,
+}
+
 export const BASEMAPS = {
   esri: {
     version: 8,
+    glyphs: 'https://tiles.openfreemap.org/fonts/{fontstack}/{range}.pbf',
     sources: {
       'esri-satellite': {
         type: 'raster',

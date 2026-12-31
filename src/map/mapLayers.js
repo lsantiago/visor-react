@@ -99,9 +99,9 @@ function addMapLayers(map, entry) {
       layout,
       paint: {
         'circle-color': table.color,
-        'circle-radius': 5,
-        'circle-stroke-color': '#fff',
-        'circle-stroke-width': 1.5,
+        'circle-radius': table.highlight ? 6 : 5,
+        'circle-stroke-color': table.highlight ? '#172922' : '#fff',
+        'circle-stroke-width': table.highlight ? 2 : 1.5,
         'circle-opacity': 0.92,
       },
     })
@@ -181,6 +181,8 @@ export function syncMapLayers(map, entries, activeNames) {
     for (const id of getMapLayerIds(entry.table)) {
       if (map.getLayer(id)) {
         map.setLayoutProperty(id, 'visibility', entry.visible ? 'visible' : 'none')
+        // Los resultados de una consulta siempre quedan encima de las demás capas.
+        if (entry.table.highlight) map.moveLayer(id)
       }
     }
   }
