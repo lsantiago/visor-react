@@ -43,7 +43,8 @@ export const TABLES = [
     srid: 4326,
     geometryType: 'MULTIPOLYGON',
     color: '#285ca6',
-    pageSize: 1,
+    // Copia simplificada para dibujar; las consultas usan la tabla original.
+    source: 'limite_provincial_simplificado',
     fields: ['gid', 'codpro', 'provincia'],
   },
   {

@@ -22,7 +22,7 @@ export async function loadLayerData(table, fields, onProgress) {
 
   while (total === null || offset < total) {
     const { data, error, count } = await supabase
-      .from(table.name)
+      .from(table.source ?? table.name)
       .select(columns, { count: 'exact' })
       .order(orderField, { ascending: true })
       .range(offset, offset + pageSize - 1)
