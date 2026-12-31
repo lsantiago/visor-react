@@ -25,10 +25,7 @@ export default function PanelConsultas({
   const Consulta = tool === 'cercania' ? ConsultaCercania : ConsultaProvincia
 
   return (
-    <section className="field-section" aria-labelledby="query-heading">
-      <h2 className="section-label" id="query-heading">
-        Consultas
-      </h2>
+    <section>
       <fieldset className="query-options">
         <legend>Herramienta</legend>
         {TOOLS.map(({ id, label }) => (

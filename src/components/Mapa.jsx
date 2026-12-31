@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react'
 import * as maplibregl from 'maplibre-gl'
 import mapWorkerUrl from 'maplibre-gl/dist/maplibre-gl-worker.mjs?url'
+import SelectorMapaBase from './SelectorMapaBase.jsx'
 import { BASEMAPS } from '../data/tables.js'
 import { MAP_LOCALE, createHomeControl, formatCoordinates } from '../map/controls.js'
 import {
@@ -28,6 +29,7 @@ const isInteractive = ({ table, visible }) =>
 export default function Mapa({
   basemap,
   layers,
+  onBasemapChange,
   onLocationError,
   onMapError,
   onPick,
@@ -234,6 +236,7 @@ export default function Mapa({
         role="application"
         aria-label="Mapa, usa los controles de zoom o el teclado para explorar"
       />
+      <SelectorMapaBase value={basemap} onChange={onBasemapChange} />
       <div ref={coordinatesRef} className="map-coordinates">
         Lat — · Lon —
       </div>

@@ -15,13 +15,13 @@ export default function AcercaDe() {
           Cómo usarlo
         </h2>
         <ul>
-          <li>En «Capas», elige una tabla y pulsa «Mostrar en el mapa».</li>
-          <li>Pulsa una entidad del mapa para ver los campos que marcaste.</li>
+          <li>En «Capas», marca las que quieras ver en el mapa.</li>
+          <li>Pulsa una entidad del mapa para ver sus datos.</li>
           <li>En «Consultas», busca poblados por provincia o por cercanía.</li>
         </ul>
         <p>
-          Las entidades y atributos solo se consultan después de elegirlos. Los
-          límites provinciales se dibujan simplificados.
+          Cada capa se consulta solo cuando la marcas. Los límites provinciales
+          se dibujan simplificados.
         </p>
       </section>
       <section aria-labelledby="sources-heading">

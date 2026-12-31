@@ -2,9 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import AcercaDe from './components/AcercaDe.jsx'
 import Encabezado from './components/Encabezado.jsx'
 import PanelLateral from './components/PanelLateral.jsx'
-import Leyenda from './components/Leyenda.jsx'
+import ListaCapas from './components/ListaCapas.jsx'
 import Mapa from './components/Mapa.jsx'
-import PanelCapas from './components/PanelCapas.jsx'
 import PanelConsultas from './components/PanelConsultas.jsx'
 import {
   CENTER_LAYER,
@@ -18,23 +17,17 @@ import { isSupabaseConfigured } from './lib/supabase.js'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import './App.css'
 
-const initialMessage = isSupabaseConfigured
-  ? { text: 'Selecciona una tabla para ver sus campos disponibles.', kind: 'info' }
-  : {
-      text: 'Configura VITE_SUPABASE_URL y VITE_SUPABASE_PUBLISHABLE_KEY en .env.',
-      kind: 'warning',
-    }
+function without(object, key) {
+  const next = { ...object }
+  delete next[key]
+  return next
+}
 
 function App() {
   const [basemap, setBasemap] = useState('esri')
-  const [selectedTableName, setSelectedTableName] = useState('')
-  const [selectedFieldsByTable, setSelectedFieldsByTable] = useState({})
   const [loadedLayers, setLoadedLayers] = useState({})
-  const [loadingTable, setLoadingTable] = useState(null)
-  const [message, setMessage] = useState(initialMessage)
-  const [connectionState, setConnectionState] = useState(
-    isSupabaseConfigured ? 'Esperando selección' : 'Falta configuración',
-  )
+  const [progressByTable, setProgressByTable] = useState({})
+  const [errorByTable, setErrorByTable] = useState({})
   const [mapError, setMapError] = useState('')
   const [queryResult, setQueryResult] = useState(null)
   const [pickHandler, setPickHandler] = useState(null)
@@ -53,10 +46,6 @@ function App() {
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [isPanelOpen])
 
-  const selectedTable = getTableByName(selectedTableName)
-  const selectedFields = selectedTable
-    ? (selectedFieldsByTable[selectedTable.name] ?? [])
-    : []
   const layerEntries = useMemo(
     () =>
       TABLES.flatMap((table) =>
@@ -91,132 +80,70 @@ function App() {
   const queryLayers = mapLayers
     .filter(({ table }) => !TABLES.includes(table))
     .map(({ table }) => table)
-  const legendLayers = TABLES.map((table) => {
+  const listedLayers = TABLES.map((table) => {
     const entry = loadedLayers[table.name]
     return {
       table,
       loaded: Boolean(entry),
       visible: entry?.visible ?? false,
       featureCount: entry?.collection.features.length ?? 0,
+      skipped: entry?.skipped ?? 0,
+      progress: progressByTable[table.name],
+      error: errorByTable[table.name],
     }
   })
+  let connectionState = 'Esperando selección'
+  if (!isSupabaseConfigured) connectionState = 'Falta configuración'
+  else if (Object.keys(progressByTable).length > 0) {
+    connectionState = 'Consultando Supabase…'
+  } else if (Object.keys(errorByTable).length > 0) {
+    connectionState = 'No se pudo cargar'
+  } else if (layerEntries.length > 0) connectionState = 'Conectado a Supabase'
 
-  function handleTableChange(name) {
-    setSelectedTableName(name)
-    const table = getTableByName(name)
-    if (!table) {
-      setMessage({
-        text: 'Selecciona una tabla para ver sus campos disponibles.',
-        kind: 'info',
-      })
-      return
-    }
-
-    setMessage(
-      table.srid === 0
-        ? {
-            text: 'Esta capa no tiene SRID definido. La ubicación puede no coincidir con el mapa base.',
-            kind: 'warning',
-          }
-        : {
-            text: 'Elige los campos del detalle o muestra solo la geometría.',
-            kind: 'info',
-          },
-    )
-  }
-
-  function handleFieldsChange(field, checked) {
-    setSelectedFieldsByTable((current) => {
-      const fields = current[selectedTable.name] ?? []
-      return {
-        ...current,
-        [selectedTable.name]: checked
-          ? [...fields, field]
-          : fields.filter((selectedField) => selectedField !== field),
-      }
-    })
-  }
-
-  async function handleLoadLayer() {
-    if (!selectedTable || loadingTable) return
-
-    setLoadingTable(selectedTable.name)
-    setConnectionState('Consultando Supabase…')
-    setMessage({
-      text: `Consultando la geometría de «${selectedTable.label}» y los campos elegidos…`,
-      kind: 'info',
-    })
+  async function loadLayer(table) {
+    const { name, fields } = table
+    setProgressByTable((current) => ({ ...current, [name]: '' }))
+    setErrorByTable((current) => without(current, name))
 
     try {
-      const result = await loadLayerData(
-        selectedTable,
-        selectedFields,
-        ({ loaded, total, table }) => {
-          setMessage({
-            text: `Cargando «${table.label}»: ${loaded.toLocaleString('es-EC')} de ${total.toLocaleString('es-EC')} registros…`,
-            kind: 'info',
-          })
-        },
-      )
+      const result = await loadLayerData(table, fields, ({ loaded, total }) => {
+        setProgressByTable((current) => ({
+          ...current,
+          [name]: `${loaded.toLocaleString('es-EC')} de ${total.toLocaleString('es-EC')}`,
+        }))
+      })
       if (result.collection.features.length === 0) {
         throw new Error('La tabla no devolvió geometrías que el visor pueda dibujar.')
       }
-
       setLoadedLayers((current) => ({
         ...current,
-        [selectedTable.name]: {
-          table: selectedTable,
-          fields: [...selectedFields],
+        [name]: {
+          table,
+          fields,
           collection: result.collection,
           skipped: result.skipped,
           visible: true,
         },
       }))
-
-      const skippedNote = result.skipped
-        ? ` Se omitieron ${result.skipped} geometrías no válidas.`
-        : ''
-      const sridNote =
-        selectedTable.srid === 0
-          ? ' Revisa el sistema de coordenadas: el SRID está sin definir.'
-          : ''
-      const layerMessage = selectedTable.cluster
-        ? `${result.collection.features.length.toLocaleString('es-EC')} poblados agrupados. Acerca el zoom o pulsa un grupo para ver puntos individuales.`
-        : `${result.collection.features.length.toLocaleString('es-EC')} entidades de «${selectedTable.label}» en el mapa.`
-
-      setMessage({
-        text: `${layerMessage}${skippedNote}${sridNote}`,
-        kind: selectedTable.srid === 0 ? 'warning' : 'info',
-      })
-      setConnectionState('Conectado a Supabase')
     } catch (error) {
-      setMessage({
-        text: `No se pudo cargar la capa. ${error.message}`,
-        kind: 'error',
-      })
-      setConnectionState('No se pudo cargar')
+      setErrorByTable((current) => ({
+        ...current,
+        [name]: `No se pudo cargar la capa. ${error.message}`,
+      }))
     } finally {
-      setLoadingTable(null)
+      setProgressByTable((current) => without(current, name))
     }
   }
 
-  function handleClearLayer() {
-    if (!selectedTable) return
-    setLoadedLayers((current) => {
-      const next = { ...current }
-      delete next[selectedTable.name]
-      return next
-    })
-    setMessage({
-      text: 'Capa seleccionada quitada. No se ha eliminado ningún dato de Supabase.',
-      kind: 'info',
-    })
-  }
-
-  function handleVisibilityChange(name, visible) {
+  // La primera vez que se activa una capa se consulta; después solo se muestra u oculta.
+  function handleToggleLayer(table, visible) {
+    if (!loadedLayers[table.name]) {
+      if (visible) loadLayer(table)
+      return
+    }
     setLoadedLayers((current) => ({
       ...current,
-      [name]: { ...current[name], visible },
+      [table.name]: { ...current[table.name], visible },
     }))
   }
 
@@ -238,28 +165,12 @@ function App() {
               id: 'capas',
               label: 'Capas',
               content: (
-                <>
-          <PanelCapas
-            basemap={basemap}
-            isBusy={Boolean(loadingTable)}
-            isConfigured={isSupabaseConfigured}
-            message={message}
-            onBasemapChange={setBasemap}
-            onClear={handleClearLayer}
-            onFieldsChange={handleFieldsChange}
-            onLoad={handleLoadLayer}
-            onTableChange={handleTableChange}
-            selectedFields={selectedFields}
-            tables={TABLES}
-            selectedTable={selectedTable}
-            canClear={Boolean(selectedTable && loadedLayers[selectedTable.name])}
-          />
-          <Leyenda
-            layers={legendLayers}
-            queryLayers={queryLayers}
-            onVisibilityChange={handleVisibilityChange}
-          />
-                </>
+                <ListaCapas
+                  isConfigured={isSupabaseConfigured}
+                  layers={listedLayers}
+                  queryLayers={queryLayers}
+                  onToggle={handleToggleLayer}
+                />
               ),
             },
             {
@@ -284,6 +195,7 @@ function App() {
         <Mapa
           basemap={basemap}
           layers={mapLayers}
+          onBasemapChange={setBasemap}
           onPick={
             pickHandler &&
             ((lngLat) => {
